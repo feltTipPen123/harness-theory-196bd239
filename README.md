@@ -3,8 +3,8 @@
 A standalone, ADHD-friendly explainer site. Condenses the key papers behind agent harnesses
 and resolves one sharp question with theory + high-school-level math.
 
-**Live (secret) URL:** _set after deploy — see below_
-**Source:** this repo.
+**Live (secret) URL:** https://felttippen123.github.io/harness-theory-196bd239/
+**Source:** https://github.com/feltTipPen123/harness-theory-196bd239 (public, unguessable slug)
 
 ## The question it answers
 "I thought LLM + LLM judge leads to junk eventually, but multiple LLMs with different contexts
