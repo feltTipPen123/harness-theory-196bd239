@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="robots" content="noindex, nofollow" />
+<title>The Harness — first principles of agent scaffolding, and why diverse minds beat self-judging</title>
+<meta name="description" content="A condensed, first-principles tour of agent harnesses: the loop, context, sampling, verification, and the math of why many LLMs with different contexts beat one LLM judging itself — and where that gain hits a ceiling." />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Spectral:ital,wght@0,400;0,600;0,700;0,800;1,400;1,600&family=Hanken+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0C0F14; --bg-2:#11151C; --card:#141A22; --card-2:#171E27;
+    --ink:#E9EFF6; --ink-soft:#A7B3C1; --ink-faint:#69727F;
+    --line:#222B36; --line-strong:#34404E;
+    --cyan:#3FD0C9; --cyan-deep:#6FE0DA;     /* the brand: harness / signal */
+    --amber:#E8B84B; --amber-deep:#F2CD6E;    /* math / formula */
+    --coral:#F2685C; --coral-deep:#F78A80;    /* the trap: correlated / junk loop */
+    --green:#56C596; --green-deep:#7FD7B2;    /* the good: independent / verified */
+    --violet:#A78BFA; --violet-deep:#C0ABFF;  /* theory */
+    --shadow:0 1px 0 rgba(0,0,0,.3), 0 16px 38px -20px rgba(0,0,0,.8);
+    --shadow-lg:0 2px 0 rgba(0,0,0,.35), 0 40px 80px -30px rgba(0,0,0,.9);
+    --maxw:1180px; --read:780px;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth; scroll-padding-top:84px}
+  @media (prefers-reduced-motion: reduce){ html{scroll-behavior:auto} *{animation:none !important; transition:none !important} }
+  body{margin:0; background:var(--bg); color:var(--ink);
+    font-family:"Hanken Grotesk",system-ui,sans-serif; font-size:18px; line-height:1.62; letter-spacing:.002em;
+    -webkit-font-smoothing:antialiased;
+    background-image:radial-gradient(circle at 14% -6%,rgba(63,208,201,.09),transparent 42%),radial-gradient(circle at 90% 3%,rgba(167,139,250,.08),transparent 40%);
+    background-attachment:fixed;}
+  body::before{content:""; position:fixed; inset:0; z-index:0; pointer-events:none; opacity:.04;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.5'/%3E%3C/svg%3E"); mix-blend-mode:screen;}
+  .wrap{position:relative; z-index:1; max-width:var(--maxw); margin:0 auto; padding:0 28px}
+
+  #progress{position:fixed; top:0; left:0; height:3px; width:0%; z-index:60; background:linear-gradient(90deg,var(--cyan),var(--amber),var(--green)); transition:width .12s linear}
+  .topbar{position:fixed; top:0; left:0; right:0; z-index:50; height:60px; display:flex; align-items:center; backdrop-filter:saturate(1.3) blur(9px); background:rgba(12,15,20,.84); border-bottom:1px solid var(--line)}
+  .topbar .wrap{display:flex; align-items:center; gap:18px; width:100%}
+  .brand{font-family:"Spectral",serif; font-weight:800; font-size:20px; letter-spacing:-.01em; display:flex; align-items:center; gap:10px}
+  .brand .dot{width:10px;height:10px;border-radius:50%;background:var(--cyan);box-shadow:0 0 0 4px rgba(63,208,201,.18), 0 0 12px var(--cyan)}
+  .brand small{font-family:"JetBrains Mono",monospace; font-weight:500; font-size:11px; color:var(--ink-faint); letter-spacing:.04em; text-transform:uppercase}
+  .topnav{margin-left:auto; display:flex; gap:4px}
+  .topnav a{font-size:13px; font-weight:600; color:var(--ink-soft); text-decoration:none; padding:7px 10px; border-radius:8px}
+  .topnav a:hover{background:var(--bg-2); color:var(--ink)}
+  @media(max-width:940px){ .topnav{display:none} }
+
+  .rail{position:fixed; right:calc(50% + 590px + 28px); left:auto; top:50%; transform:translateY(-50%); z-index:40; display:flex; flex-direction:column; align-items:flex-end; gap:13px}
+  .rail a{display:flex; flex-direction:row-reverse; align-items:center; gap:10px; text-decoration:none; color:var(--ink-faint); font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase}
+  .rail a .pip{width:10px;height:10px;border-radius:50%;border:2px solid var(--line-strong); background:transparent; transition:.2s}
+  .rail a .lbl{opacity:0; transform:translateX(4px); transition:.2s; white-space:nowrap; text-align:right}
+  .rail a:hover .lbl, .rail a.active .lbl{opacity:1; transform:none}
+  .rail a:hover .pip{border-color:var(--ink-faint)}
+  .rail a.active{color:var(--ink)} .rail a.active .pip{background:var(--cyan); border-color:var(--cyan); box-shadow:0 0 0 4px rgba(63,208,201,.18)}
+  @media(max-width:1480px){ .rail{display:none} }
+
+  header.hero{padding:124px 0 32px}
+  .kicker{font-family:"JetBrains Mono",monospace; font-size:12.5px; letter-spacing:.16em; text-transform:uppercase; color:var(--cyan-deep); font-weight:700; display:flex; align-items:center; gap:12px}
+  .kicker::before{content:""; width:34px; height:2px; background:var(--cyan)}
+  h1.title{font-family:"Spectral",serif; font-weight:800; font-size:clamp(40px,6.6vw,78px); line-height:1.02; letter-spacing:-.02em; margin:.3em 0 .16em; max-width:17ch}
+  h1.title em{font-style:italic; color:var(--cyan)}
+  .dek{font-size:clamp(18px,2.2vw,23px); color:var(--ink-soft); max-width:44ch; line-height:1.46; font-weight:500}
+  .hero-meta{display:flex; flex-wrap:wrap; gap:10px; margin-top:24px}
+  .chip{font-family:"JetBrains Mono",monospace; font-size:11.5px; font-weight:500; padding:6px 11px; border:1px solid var(--line-strong); border-radius:100px; color:var(--ink-soft); background:var(--bg-2)}
+  .chip b{color:var(--ink)}
+  .hero-cta{display:flex; gap:12px; margin-top:28px; flex-wrap:wrap}
+  .btn{font-weight:700; font-size:15px; text-decoration:none; padding:13px 22px; border-radius:12px; display:inline-flex; align-items:center; gap:9px; transition:.18s; border:2px solid transparent; cursor:pointer}
+  .btn.primary{background:var(--cyan); color:#05201e} .btn.primary:hover{transform:translateY(-2px); box-shadow:var(--shadow-lg)}
+  .btn.ghost{border-color:var(--line-strong); color:var(--ink)} .btn.ghost:hover{border-color:var(--ink); background:var(--bg-2)}
+
+  .tldr{margin:42px 0 8px; background:var(--card); border:1px solid var(--line); border-left:5px solid var(--cyan); border-radius:16px; padding:24px 28px; box-shadow:var(--shadow)}
+  .tldr h2{font-family:"Hanken Grotesk"; font-size:13px; letter-spacing:.14em; text-transform:uppercase; color:var(--cyan-deep); margin:0 0 6px}
+  .tldr .big{font-family:"Spectral",serif; font-size:clamp(20px,2.5vw,26px); line-height:1.4; font-weight:400; letter-spacing:-.005em; color:var(--ink)}
+  .tldr .big b{font-weight:700} .tldr .big .bad{color:var(--coral-deep); font-weight:700} .tldr .big .good{color:var(--green-deep); font-weight:700} .tldr .big .m{color:var(--amber-deep); font-weight:700}
+
+  section{padding:58px 0; border-top:1px solid var(--line)}
+  .sec-head{display:flex; align-items:baseline; gap:15px}
+  .sec-num{font-family:"JetBrains Mono",monospace; font-size:13px; font-weight:700; color:var(--cyan); letter-spacing:.04em}
+  h2.sec{font-family:"Spectral",serif; font-weight:800; font-size:clamp(28px,4.3vw,45px); line-height:1.04; letter-spacing:-.02em; margin:0}
+  .sec-sub{color:var(--ink-faint); font-size:13.5px; font-family:"JetBrains Mono",monospace; margin:6px 0 0}
+  p{max-width:var(--read)} .lede{font-size:20px; color:var(--ink-soft); max-width:var(--read); margin:18px 0 0; line-height:1.52}
+  h3.sub{font-family:"Spectral",serif; font-weight:700; font-size:23px; margin:36px 0 2px; letter-spacing:-.01em; color:var(--cyan-deep)}
+  code.inl{font-family:"JetBrains Mono",monospace; font-size:.85em; background:var(--bg-2); border:1px solid var(--line); padding:1px 5px; border-radius:5px; color:var(--ink)}
+  a.inl{color:var(--cyan-deep); text-underline-offset:2px}
+
+  .oneline{display:flex; gap:14px; align-items:flex-start; background:linear-gradient(180deg,var(--bg-2),var(--card)); border:1px solid var(--line); border-radius:14px; padding:16px 20px; margin:22px 0; max-width:var(--read); box-shadow:var(--shadow)}
+  .oneline .zap{flex:0 0 auto; width:34px; height:34px; border-radius:9px; display:grid; place-items:center; background:var(--cyan); color:#05201e; font-size:17px}
+  .oneline.bad .zap{background:var(--coral); color:#2a0c08} .oneline.good .zap{background:var(--green); color:#062017} .oneline.math .zap{background:var(--amber); color:#2a1f04}
+  .oneline .txt{font-size:16px; font-weight:600; color:var(--ink); line-height:1.42}
+  .oneline .txt span{display:block; font-size:11px; font-weight:700; letter-spacing:.13em; text-transform:uppercase; color:var(--ink-faint); margin-bottom:2px}
+
+  /* two-loops diagram */
+  .loops{display:grid; grid-template-columns:1fr 1fr; gap:18px; margin:28px 0}
+  @media(max-width:740px){ .loops{grid-template-columns:1fr} }
+  .loop{border-radius:18px; padding:24px; border:1px solid var(--line); box-shadow:var(--shadow); position:relative}
+  .loop.closed{background:linear-gradient(180deg,#1d1310,#171010); border-color:#46221c}
+  .loop.open{background:linear-gradient(180deg,#10211b,#101a16); border-color:#1f4738}
+  .loop .tag{font-family:"JetBrains Mono",monospace; font-size:11px; letter-spacing:.08em; text-transform:uppercase; font-weight:700; padding:4px 10px; border-radius:100px; display:inline-block; margin-bottom:12px}
+  .loop.closed .tag{background:rgba(242,104,92,.16); color:var(--coral-deep)} .loop.open .tag{background:rgba(86,197,150,.16); color:var(--green-deep)}
+  .loop h3{font-family:"Spectral",serif; font-weight:800; font-size:22px; margin:0 0 6px; letter-spacing:-.01em}
+  .loop p{font-size:15px; color:var(--ink-soft); margin:.5em 0; max-width:none}
+  .loop .verdict{margin-top:14px; padding-top:12px; border-top:1px dashed var(--line-strong); font-weight:700; font-size:15px}
+  .loop.closed .verdict{color:var(--coral-deep)} .loop.open .verdict{color:var(--green-deep)}
+  .loopdiag{font-family:"JetBrains Mono",monospace; font-size:12px; color:var(--ink-faint); line-height:1.7; margin:6px 0 2px; white-space:pre-wrap}
+
+  /* formula spotlight */
+  .formula{background:var(--card-2); border:1px solid var(--line-strong); border-radius:16px; padding:22px 24px; margin:24px 0; max-width:var(--read); box-shadow:var(--shadow-lg); position:relative; overflow-x:auto}
+  .formula .lab{font-family:"JetBrains Mono",monospace; font-size:11px; letter-spacing:.1em; text-transform:uppercase; color:var(--amber-deep); margin-bottom:10px}
+  .formula .eq{font-family:"JetBrains Mono",monospace; font-size:clamp(17px,2.5vw,23px); color:var(--ink); font-weight:500; line-height:1.5; white-space:nowrap}
+  .formula .eq .hl{color:var(--amber-deep); font-weight:700} .formula .eq .floor{color:var(--coral-deep); font-weight:700} .formula .eq .van{color:var(--green-deep); font-weight:700}
+  .formula .gloss{font-size:14.5px; color:var(--ink-soft); margin-top:12px; max-width:none} .formula .gloss b{color:var(--ink)}
+
+  /* worked example mini-table */
+  .worked{margin:18px 0; max-width:520px; border:1px solid var(--line); border-radius:12px; overflow:hidden; box-shadow:var(--shadow)}
+  .worked table{width:100%; border-collapse:collapse; font-size:14.5px}
+  .worked th,.worked td{padding:9px 14px; border-bottom:1px solid var(--line); text-align:left}
+  .worked th{font-family:"JetBrains Mono",monospace; font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; color:var(--ink-faint); background:var(--bg-2)}
+  .worked td:first-child{font-family:"JetBrains Mono",monospace; color:var(--cyan-deep)} .worked tr:last-child td{border-bottom:none}
+  .worked td b{color:var(--ink)}
+
+  /* svg chart */
+  .chartwrap{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; margin:22px 0; max-width:680px; box-shadow:var(--shadow)}
+  .chartwrap svg{width:100%; height:auto; display:block}
+  .chartcap{font-size:13.5px; color:var(--ink-faint); margin-top:8px; text-align:center} .chartcap b{color:var(--ink-soft)}
+
+  /* canon cards */
+  .canon{display:grid; grid-template-columns:repeat(auto-fit,minmax(310px,1fr)); gap:14px; margin:22px 0}
+  .pc{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px 20px; box-shadow:var(--shadow); transition:.18s}
+  .pc:hover{transform:translateY(-3px); box-shadow:var(--shadow-lg); border-color:var(--line-strong)}
+  .pc .yr{font-family:"JetBrains Mono",monospace; font-size:11px; color:var(--cyan-deep); font-weight:700}
+  .pc.must{border-left:3px solid var(--cyan)}
+  .pc h4{margin:3px 0 5px; font-size:16px; font-weight:700; line-height:1.25} .pc h4 a{color:var(--ink); text-decoration:none} .pc h4 a:hover{color:var(--cyan-deep)}
+  .pc .idea{font-size:14px; color:var(--ink-soft); margin:0 0 8px}
+  .pc .fp{font-size:13px; color:var(--ink-faint); border-top:1px dashed var(--line-strong); padding-top:8px} .pc .fp b{color:var(--amber-deep)}
+  .grouplabel{font-family:"JetBrains Mono",monospace; font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--cyan-deep); margin:30px 0 2px; font-weight:700}
+
+  /* rules */
+  .rules{display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:14px; margin:24px 0}
+  .rule{background:var(--card); border:1px solid var(--line); border-radius:13px; padding:18px 20px; box-shadow:var(--shadow)}
+  .rule .n{font-family:"Spectral",serif; font-weight:800; font-size:24px; color:var(--cyan)} .rule h4{margin:4px 0 5px; font-size:16px}
+  .rule p{font-size:14px; color:var(--ink-soft); margin:0; max-width:none}
+
+  details.dd{border:1px solid var(--line); border-radius:12px; margin:14px 0; background:var(--bg-2); max-width:var(--read); overflow:hidden}
+  details.dd>summary{cursor:pointer; list-style:none; padding:13px 17px; font-weight:700; font-size:15px; color:var(--ink); display:flex; align-items:center; gap:10px}
+  details.dd>summary::-webkit-details-marker{display:none}
+  details.dd>summary .tw{transition:.2s; color:var(--cyan); font-family:"JetBrains Mono",monospace}
+  details.dd[open]>summary .tw{transform:rotate(90deg)}
+  details.dd .ddbody{padding:2px 17px 14px; color:var(--ink-soft); font-size:15px} details.dd .ddbody p{max-width:none}
+
+  .refs{columns:2; column-gap:32px; margin-top:16px} @media(max-width:760px){ .refs{columns:1} }
+  .refs .ref{break-inside:avoid; font-size:13px; color:var(--ink-soft); padding:8px 0; border-bottom:1px solid var(--line); line-height:1.4}
+  .refs .ref a{color:var(--cyan-deep); text-decoration:none; word-break:break-word} .refs .ref a:hover{text-decoration:underline} .refs .ref b{color:var(--ink)}
+  cite{font-style:normal; font-family:"JetBrains Mono",monospace; font-size:11px; color:var(--violet-deep); font-weight:700; vertical-align:super}
+
+  mark{background:linear-gradient(180deg,transparent 55%,rgba(63,208,201,.3) 55%); color:inherit; padding:0 1px}
+  mark.bad{background:linear-gradient(180deg,transparent 55%,rgba(242,104,92,.32) 55%)} mark.good{background:linear-gradient(180deg,transparent 55%,rgba(86,197,150,.32) 55%)} mark.m{background:linear-gradient(180deg,transparent 55%,rgba(232,184,75,.32) 55%)}
+  strong{font-weight:700; color:var(--ink)}
+  footer{padding:54px 0 90px; border-top:1px solid var(--line); color:var(--ink-faint); font-size:14px} footer .wrap{display:flex; justify-content:space-between; gap:20px; flex-wrap:wrap} footer b{color:var(--ink)}
+  #toTop{position:fixed; right:22px; bottom:22px; z-index:45; width:46px; height:46px; border-radius:50%; background:var(--cyan); color:#05201e; border:none; cursor:pointer; font-size:18px; font-weight:700; box-shadow:var(--shadow-lg); opacity:0; pointer-events:none; transition:.25s}
+  #toTop.show{opacity:1; pointer-events:auto} #toTop:hover{background:var(--amber); color:#2a1f04}
+  .reveal{opacity:0; transform:translateY(16px); transition:opacity .55s ease, transform .55s ease} .reveal.in{opacity:1; transform:none}
+</style>
+</head>
+<body>
+<div id="progress"></div>
+<div class="topbar"><div class="wrap">
+  <span class="brand"><span class="dot"></span> The Harness <small>· first principles</small></span>
+  <nav class="topnav">
+    <a href="#what">What it is</a><a href="#twoloops">Two loops</a><a href="#rot">Why one rots</a><a href="#win">Why one wins</a>
+    <a href="#math">The math</a><a href="#max">The maximum</a><a href="#rules">Design rules</a><a href="#canon">The canon</a>
+  </nav>
+</div></div>
+
+<nav class="rail" aria-label="section navigation">
+  <a href="#top" data-sec="top"><span class="pip"></span><span class="lbl">Top</span></a>
+  <a href="#what" data-sec="what"><span class="pip"></span><span class="lbl">What a harness is</span></a>
+  <a href="#twoloops" data-sec="twoloops"><span class="pip"></span><span class="lbl">The two loops</span></a>
+  <a href="#rot" data-sec="rot"><span class="pip"></span><span class="lbl">Why one rots</span></a>
+  <a href="#win" data-sec="win"><span class="pip"></span><span class="lbl">Why one wins</span></a>
+  <a href="#math" data-sec="math"><span class="pip"></span><span class="lbl">The math</span></a>
+  <a href="#max" data-sec="max"><span class="pip"></span><span class="lbl">The maximum</span></a>
+  <a href="#rules" data-sec="rules"><span class="pip"></span><span class="lbl">Design rules</span></a>
+  <a href="#canon" data-sec="canon"><span class="pip"></span><span class="lbl">The canon</span></a>
+  <a href="#refs" data-sec="refs"><span class="pip"></span><span class="lbl">References</span></a>
+</nav>
+
+<a id="top"></a>
+<header class="hero"><div class="wrap">
+  <div class="kicker">First principles · agent harnesses · with the math</div>
+  <h1 class="title">Why <em>many minds</em> beat one mind <em>arguing with itself.</em></h1>
+  <p class="dek">A condensed tour of the ideas behind agent harnesses, built around one sharp question: a model judging itself rots, yet many models with different contexts get better. Both are true. Here's exactly why, where the ceiling is, and the papers behind it.</p>
+  <div class="hero-meta">
+    <span class="chip">🧠 <b>ADHD-friendly</b> read</span>
+    <span class="chip">⏱ <b>6 min</b> skim · <b>18 min</b> full</span>
+    <span class="chip">🧮 maths at <b>high-school</b> level</span>
+    <span class="chip">📚 <b>~45</b> papers, <b>10</b> must-reads</span>
+  </div>
+  <div class="hero-cta">
+    <a class="btn primary" href="#twoloops">Resolve the paradox →</a>
+    <a class="btn ghost" href="#math">Skip to the math</a>
+  </div>
+
+  <div class="tldr reveal">
+    <h2>⚡ The whole thing in 30 seconds</h2>
+    <p class="big">You were right and wrong at once, because there are <b>two different loops.</b> A model <span class="bad">judging or refining itself in the same context</span> rots: it adds no new information and prefers its own answers (in training, this is literal "model collapse"). But <span class="good">many models with different contexts</span> get better, because their mistakes <b>decorrelate</b> and <b>checking is easier than producing.</b> The catch: the gain has a hard ceiling. Averaging error falls to <span class="m">ρσ²</span> and no lower, where <span class="m">ρ</span> is how alike the mistakes are. <b>You cannot vote your way past a mistake they all share.</b> The only lever is diversity.</p>
+  </div>
+</div></header>
+
+<main>
+
+<!-- WHAT -->
+<section id="what"><div class="wrap">
+  <div class="sec-head"><span class="sec-num">01</span><h2 class="sec">What a harness actually is</h2></div>
+  <p class="sec-sub">// the model predicts tokens; the harness turns that into an agent</p>
+  <p class="lede">An LLM on its own is a next-token predictor. A <strong>harness</strong> is everything wrapped around it that turns prediction into reliable action. Five pieces, each a first principle from the canon.</p>
+  <div class="rules">
+    <div class="rule reveal"><div class="n">⟳</div><h4>The loop</h4><p>Think → act → observe → repeat. Grounding reasoning in real observations beats reasoning in a vacuum. <span style="color:var(--ink-faint)">(ReAct)</span></p></div>
+    <div class="rule reveal"><div class="n">▤</div><h4>Context</h4><p>The window is a finite attention budget, not free storage. Reliability decays as you fill it. <span style="color:var(--ink-faint)">(Context rot, Lost-in-the-middle)</span></p></div>
+    <div class="rule reveal"><div class="n">⚒</div><h4>Tools</h4><p>Tools extend the model where its weights are weak. Use the model's own utility signal to decide when to call them. <span style="color:var(--ink-faint)">(Toolformer)</span></p></div>
+    <div class="rule reveal"><div class="n">⁘</div><h4>Sampling</h4><p>A right answer is reachable by many paths. Sampling many and aggregating beats one greedy decode. <span style="color:var(--ink-faint)">(Self-Consistency)</span></p></div>
+    <div class="rule reveal"><div class="n">✓</div><h4>Verification</h4><p>Checking a solution is easier than producing one. A good verifier is what makes extra sampling pay off. <span style="color:var(--ink-faint)">(Process verifiers)</span></p></div>
+  </div>
+  <div class="oneline"><div class="zap">◎</div><div class="txt"><span>The thread that ties them</span>Every advanced harness is a way to spend more compute at inference — more loop steps, more samples, more checking — to buy reliability the base model alone can't give. The open question is <em>which</em> spending actually helps.</div></div>
+</div></section>
+
+<!-- TWO LOOPS -->
+<section id="twoloops"><div class="wrap">
+  <div class="sec-head"><span class="sec-num">02</span><h2 class="sec">Your paradox, resolved: two loops</h2></div>
+  <p class="sec-sub">// "self-judging rots" and "many minds help" are both true — different loops</p>
+  <p class="lede">The confusion dissolves the moment you separate <em>who is judging whom, and with what context</em>. One loop is information-poor and self-confirming. The other is information-rich and self-correcting.</p>
+
+  <div class="loops">
+    <div class="loop closed reveal">
+      <span class="tag">⟲ closed · same context</span>
+      <h3>One mind, arguing with itself</h3>
+      <div class="loopdiag">model ─▶ answer
+   ▲          │
+   └── judges ◀┘   (same context, same blind spots)</div>
+      <p>The judge sees the same context that produced the answer, so it shares the same blind spots. It adds <strong>no new information</strong>, and it <strong>prefers its own output</strong>. Iterating amplifies the bias.</p>
+      <div class="verdict">→ rots. Your "junk eventually" intuition.</div>
+    </div>
+    <div class="loop open reveal">
+      <span class="tag">⇄ open · different contexts</span>
+      <h3>Many minds, independently</h3>
+      <div class="loopdiag">ctx A ─▶ answer A ┐
+ctx B ─▶ answer B ┼─▶ aggregate / verify
+ctx C ─▶ answer C ┘   (independent errors cancel)</div>
+      <p>Each agent works from a <strong>different context</strong>, so their mistakes don't line up. Disagreement exposes errors; an independent verifier adds real signal. The errors partly <strong>cancel</strong>.</p>
+      <div class="verdict">→ improves. Until it hits a ceiling.</div>
+    </div>
+  </div>
+  <div class="oneline"><div class="zap">≠</div><div class="txt"><span>The single distinction that matters</span>It was never "more LLMs = better." It's <b>independent information</b> and <b>decorrelated errors.</b> Same context = no new information. Different contexts = the only thing that helps.</div></div>
+</div></section>
+
+<!-- ROT -->
+<section id="rot"><div class="wrap">
+  <div class="sec-head"><span class="sec-num">03</span><h2 class="sec">Why the closed loop rots</h2></div>
+  <p class="sec-sub">// three distinct mechanisms, often conflated</p>
+  <p class="lede">Three separate things degrade a self-referential loop. The first two are about inference; the third is about training, and it's the one most often misremembered.</p>
+
+  <h3 class="sub">① No new information</h3>
+  <p>If the judgment is computed from the same context that made the answer, it cannot contain evidence the answer didn't already encode. In information terms, post-processing your own output adds zero information about the truth (a data-processing-inequality argument). The critic and the author are the same mind in the same room. Empirically, <strong>pure self-correction on reasoning doesn't help and often makes it worse</strong> — models flip right answers to wrong as often as the reverse.<cite>4</cite></p>
+
+  <h3 class="sub">② Self-preference bias (measured)</h3>
+  <p>Models rate <em>their own</em> outputs higher than humans do, and the effect is tied to the model recognising its own text. On one scale (0 = none, 1 = high), GPT-4's self-preference measured ≈ <strong>0.52</strong>, the highest tested; on hard eval sets the swing reaches up to <strong>+90%</strong>. So a self-judge isn't merely uninformative, it's actively biased toward confirming itself.<cite>5,6</cite></p>
+
+  <h3 class="sub">③ Model collapse <span style="color:var(--ink-faint);font-size:15px">(the training-loop version)</span></h3>
+  <p>If you <em>retrain</em> a model, generation after generation, on its <em>own</em> output, the distribution's rare cases (the tails) shrink each round until it converges to a bland, low-diversity blur. This is <strong>model collapse</strong> (Shumailov et&nbsp;al., Nature 2024). It is the real "junk eventually" phenomenon, and it is a <strong>training</strong> result, not an inference one.<cite>7</cite></p>
+  <div class="oneline bad"><div class="zap">!</div><div class="txt"><span>Keep these straight</span>Sampling many answers from a <em>fixed</em> model and aggregating them does <b>not</b> collapse — no weights change. Collapse needs the recursive <em>training</em> loop. A same-context self-judge at inference is problem ① + ②, not collapse.</div></div>
+</div></section>
+
+<!-- WIN -->
+<section id="win"><div class="wrap">
+  <div class="sec-head"><span class="sec-num">04</span><h2 class="sec">Why the diverse ensemble wins</h2></div>
+  <p class="sec-sub">// two engines: errors cancel, and checking is easier than producing</p>
+
+  <h3 class="sub">Engine 1 — errors that don't line up cancel out</h3>
+  <p>If three people guess independently and each is right more often than not, the <em>majority</em> is right more often than any one of them. The wrong guesses scatter in different directions and out-vote each other. This only works if the guesses are <strong>independent</strong> and each guesser is <strong>better than a coin flip</strong>. That is the whole game, and it's why <mark class="good">different contexts</mark> matter: they make the errors point in different directions.<cite>8,9</cite></p>
+
+  <h3 class="sub">Engine 2 — verifying is easier than generating</h3>
+  <p>Finding the answer to a hard puzzle is slow; <em>checking</em> a proposed answer is fast. (Think of a finished jigsaw: assembling it is the work, seeing that it's done is a glance.) So a <strong>separate, independent verifier</strong> adds genuine signal that the generator lacked. The catch from §3 still holds: the verifier only helps insofar as it's <em>independent</em> and <em>correct</em>. A checker with the same blind spots misses the same mistakes.<cite>10,11</cite></p>
+  <div class="oneline good"><div class="zap">⇄</div><div class="txt"><span>This is what multi-agent debate, best-of-N, and isolated subagents all exploit</span>Independent perspectives + an independent check. Anthropic's research system gave subagents <em>fresh, isolated</em> contexts and beat a single agent by ~90% on research. Diversity is the active ingredient, not headcount.<cite>12</cite></div></div>
+</div></section>
+
+<!-- MATH -->
+<section id="math"><div class="wrap">
+  <div class="sec-head"><span class="sec-num">05</span><h2 class="sec">The math, at high-school level</h2></div>
+  <p class="sec-sub">// four small ideas; every formula explained in plain words + a worked number</p>
+
+  <h3 class="sub">① The jury theorem — why independent voters converge on truth</h3>
+  <p>Suppose each "voter" (a model with its own context) is right with probability <code class="inl">p</code>, independently. Take the majority vote of <code class="inl">N</code> of them. If <code class="inl">p &gt; 0.5</code>, the majority gets <em>more</em> reliable as <code class="inl">N</code> grows, heading to 100%. If <code class="inl">p &lt; 0.5</code>, it heads to 0% — a confidently wrong crowd. (Condorcet, 1785.)<cite>8</cite></p>
+  <div class="worked reveal"><table>
+    <tr><th>voters (each 70%)</th><th>chance the majority is right</th></tr>
+    <tr><td>1</td><td><b>70%</b></td></tr>
+    <tr><td>3</td><td><b>78%</b></td></tr>
+    <tr><td>5</td><td><b>84%</b></td></tr>
+    <tr><td>9</td><td><b>~90%</b></td></tr>
+    <tr><td>→ ∞ (if independent)</td><td><b>→ 100%</b></td></tr>
+  </table></div>
+  <div class="oneline bad"><div class="zap">⚠</div><div class="txt"><span>Two ways this breaks — and they're the whole story</span><b>If they copy each other</b> (same context), 3 voters behave like 1 — no gain. <b>If each is below 50%</b> on some question (a shared wrong belief), more voters make the answer <em>more</em> confidently wrong.</div></div>
+
+  <h3 class="sub">② The ceiling — the single most important formula here</h3>
+  <p>Average <code class="inl">N</code> noisy estimates. Let <code class="inl">σ²</code> be how noisy one estimate is, and <code class="inl">ρ</code> (rho) be how <em>alike their mistakes are</em> (0 = totally independent, 1 = identical). The leftover noise of the average is:</p>
+  <div class="formula reveal">
+    <div class="lab">variance of an N-way average</div>
+    <div class="eq">Var = σ² · [ <span class="van">(1 − ρ) / N</span> + <span class="floor">ρ</span> ]</div>
+    <div class="gloss">The <span style="color:var(--green-deep)"><b>green part</b></span> shrinks as you add agents — it's the noise you can vote away. The <span style="color:var(--coral-deep)"><b>red part</b></span> does not move with <code class="inl">N</code> at all. As <code class="inl">N → ∞</code>, the whole thing falls to <b>ρσ²</b>. That is the floor. <b>The maximum benefit of ensembling is capped by how correlated the mistakes are.</b></div>
+  </div>
+  <div class="worked reveal"><table>
+    <tr><th>agents (σ²=1, ρ=0.3)</th><th>leftover noise</th></tr>
+    <tr><td>1</td><td><b>1.00</b></td></tr>
+    <tr><td>2</td><td><b>0.65</b></td></tr>
+    <tr><td>5</td><td><b>0.44</b></td></tr>
+    <tr><td>20</td><td><b>0.34</b></td></tr>
+    <tr><td>→ ∞</td><td><b>0.30 (the floor ρσ²)</b></td></tr>
+  </table></div>
+
+  <div class="chartwrap reveal">
+    <svg viewBox="0 0 600 300" role="img" aria-label="Chart: leftover error falls as you add agents but flattens onto a floor set by correlation">
+      <!-- axes -->
+      <line x1="60" y1="40" x2="60" y2="260" stroke="#34404E" stroke-width="1.5"/>
+      <line x1="60" y1="260" x2="568" y2="260" stroke="#34404E" stroke-width="1.5"/>
+      <text x="44" y="46" fill="#69727F" font-size="11" font-family="JetBrains Mono" text-anchor="end">1.0</text>
+      <text x="44" y="264" fill="#69727F" font-size="11" font-family="JetBrains Mono" text-anchor="end">0</text>
+      <text x="300" y="290" fill="#A7B3C1" font-size="12" font-family="JetBrains Mono" text-anchor="middle">number of agents (N) →</text>
+      <text x="22" y="150" fill="#A7B3C1" font-size="12" font-family="JetBrains Mono" text-anchor="middle" transform="rotate(-90 22 150)">leftover error</text>
+      <!-- floor line rho*sigma2 = 0.3 -> y = 260 - 0.3*220 = 194 -->
+      <line x1="60" y1="194" x2="568" y2="194" stroke="#F2685C" stroke-width="1.5" stroke-dasharray="6 5" opacity="0.9"/>
+      <text x="562" y="188" fill="#F78A80" font-size="12" font-family="JetBrains Mono" text-anchor="end">ρσ² floor — you can't beat this</text>
+      <!-- independent reference curve rho=0 (faint), 1/N -->
+      <polyline fill="none" stroke="#56C596" stroke-width="2" opacity="0.45"
+        points="60,40 86,150 113,187 165,216 297,238 560,249"/>
+      <text x="320" y="246" fill="#7FD7B2" font-size="11" font-family="JetBrains Mono" opacity="0.8">if errors were independent (ρ=0) → ~0</text>
+      <!-- correlated curve rho=0.3 -->
+      <polyline fill="none" stroke="#3FD0C9" stroke-width="3"
+        points="60,40 86,117 113,143 139,155 165,163 192,168 244,175 297,179 428,184 560,186"/>
+      <!-- dots -->
+      <circle cx="60" cy="40" r="4" fill="#3FD0C9"/><circle cx="86" cy="117" r="4" fill="#3FD0C9"/><circle cx="165" cy="163" r="4" fill="#3FD0C9"/><circle cx="560" cy="186" r="4" fill="#3FD0C9"/>
+      <text x="120" y="92" fill="#6FE0DA" font-size="12" font-family="JetBrains Mono">real agents (ρ=0.3)</text>
+    </svg>
+    <div class="chartcap"><b>More agents help a lot at first, then flatten onto a floor.</b> Real models share blind spots (ρ&gt;0), so they level off well above zero.</div>
+  </div>
+
+  <h3 class="sub">③ "Effective votes" — why a thousand clones aren't a thousand opinions</h3>
+  <p>The same idea, restated as headcount. With correlation <code class="inl">ρ</code>, the number of <em>genuinely independent</em> votes you get from <code class="inl">N</code> agents is roughly <code class="inl">N / (1 + (N−1)ρ)</code>, which maxes out at <strong>1/ρ</strong>. At <code class="inl">ρ = 0.3</code>, even infinite samples buy you only about <strong>3.3 real votes.</strong> This is why naive "sample the same model 500 times and vote" saturates fast.<cite>13</cite></p>
+
+  <h3 class="sub">④ Averaging cuts scatter, never shared bias</h3>
+  <p>Voting removes the <em>random</em> part of error (the scatter). It does nothing to a <em>systematic</em> error every agent makes (a shared bias). If all your models learned the same wrong fact, no amount of voting fixes it. This is the same truth as the floor, seen from the other side.<cite>14</cite></p>
+  <details class="dd"><summary><span class="tw">▸</span> The one assumption-by-assumption summary, if you want it</summary><div class="ddbody">
+    <p><b>Independence</b> (errors don't line up) → broken by shared context/training; correlation ρ rises; gain collapses toward the floor.</p>
+    <p><b>Competence</b> (each better than chance, p&gt;0.5) → broken on questions where the model has a confident wrong prior; voting then amplifies the error.</p>
+    <p><b>Sincerity</b> (no copying/herding) → broken when agents see and defer to each other; diversity (the thing that helped) disappears.</p>
+    <p>All three are facets of one fact: <b>aggregation removes the independent part of error and is powerless against the shared part.</b></p>
+  </div></details>
+</div></section>
+
+<!-- MAX -->
+<section id="max"><div class="wrap">
+  <div class="sec-head"><span class="sec-num">06</span><h2 class="sec">So what is the maximum?</h2></div>
+  <p class="sec-sub">// the direct answer to your question</p>
+  <p class="lede">The gain from many-minds is bounded by three things — and naming them tells you exactly how to push the ceiling higher.</p>
+  <div class="canon">
+    <div class="pc reveal"><div class="yr">BOUND 1</div><h4>Correlation of errors (ρ)</h4><p class="idea">The hard floor is <b>ρσ²</b>; effective votes cap at <b>1/ρ</b>. Identical agents (ρ=1) give zero gain.</p><p class="fp"><b>Lever:</b> diversity — different contexts, models, framings, roles.</p></div>
+    <div class="pc reveal"><div class="yr">BOUND 2</div><h4>Verifier fallibility</h4><p class="idea">A verifier only helps as much as it's <b>independent and correct</b>. A blurry checker passes the errors it shares.</p><p class="fp"><b>Lever:</b> a stronger/different verifier, or ground truth (tests, execution, tools).</p></div>
+    <div class="pc reveal"><div class="yr">BOUND 3</div><h4>Shared bias</h4><p class="idea">A mistake <b>every</b> agent makes is systematic, not random. Voting can't touch it.</p><p class="fp"><b>Lever:</b> inject genuinely external knowledge, not more of the same model.</p></div>
+  </div>
+  <div class="oneline math"><div class="zap">∴</div><div class="txt"><span>The maximum, in one line</span><b>You cannot vote your way past a mistake all the agents share.</b> The ceiling is the consensus of correlated minds. The only way to raise it is to lower ρ (more diverse minds) or add an independent source of truth (a real verifier). More copies of the same mind buy nothing.</div></div>
+  <div class="oneline"><div class="zap">⌁</div><div class="txt"><span>And it does saturate in practice</span>Sampling-and-voting accuracy climbs then plateaus; "coverage" (did <em>any</em> sample get it right) keeps rising with N, but you can only cash that in if you have a verifier to pick the winner. No verifier → plateau after a few hundred samples.<cite>15</cite></div></div>
+</div></section>
+
+<!-- RULES -->
+<section id="rules"><div class="wrap">
+  <div class="sec-head"><span class="sec-num">07</span><h2 class="sec">What this means for building harnesses</h2></div>
+  <p class="sec-sub">// the theory, turned into design rules</p>
+  <div class="rules">
+    <div class="rule reveal"><div class="n">1</div><h4>Ensemble diverse, not identical</h4><p>Different models, prompts, framings, or roles. Cloning one model and voting buys almost nothing.</p></div>
+    <div class="rule reveal"><div class="n">2</div><h4>Judge in a clean context</h4><p>Put the verifier in a fresh window (or a different model). Never let the author grade itself in the same thread.</p></div>
+    <div class="rule reveal"><div class="n">3</div><h4>Verify, don't just vote</h4><p>Coverage rises with samples, but you need a real verifier (tests, execution, an independent checker) to convert it to accuracy.</p></div>
+    <div class="rule reveal"><div class="n">4</div><h4>Isolate for read, share for write</h4><p>Fresh isolated contexts for parallel/research work; one shared thread for interdependent decisions. Task-shape decides.<cite>12,16</cite></p></div>
+    <div class="rule reveal"><div class="n">5</div><h4>Spend compute by difficulty</h4><p>Thinking longer can beat a bigger model on easy/medium tasks, but the hardest tasks still need a stronger base.<cite>17</cite></p></div>
+    <div class="rule reveal"><div class="n">6</div><h4>Never train on your own output alone</h4><p>Recursive self-training collapses diversity. Keep real/human data in the loop.<cite>7</cite></p></div>
+    <div class="rule reveal"><div class="n">7</div><h4>Treat context as a budget</h4><p>Reliability decays with length well before the limit. Retrieve and compact; don't dump.<cite>18,19</cite></p></div>
+    <div class="rule reveal"><div class="n">8</div><h4>Diversity is the only ceiling-raiser</h4><p>Every gain past the floor comes from lowering ρ or adding independent truth. Design for decorrelation.</p></div>
+  </div>
+</div></section>
+
+<!-- CANON -->
+<section id="canon"><div class="wrap">
+  <div class="sec-head"><span class="sec-num">08</span><h2 class="sec">The condensed canon</h2></div>
+  <p class="sec-sub">// the papers, each as one idea + the first principle it set. ▍= must-read</p>
+
+  <div class="grouplabel">The agent loop</div>
+  <div class="canon">
+    <div class="pc must reveal"><div class="yr">2022 ▍</div><h4><a href="https://arxiv.org/abs/2210.03629">ReAct</a></h4><p class="idea">Interleave reasoning "thoughts" with tool actions and observations.</p><p class="fp"><b>Principle:</b> ground reasoning in real observations; alternate thinking and acting.</p></div>
+    <div class="pc must reveal"><div class="yr">2023 ▍</div><h4><a href="https://arxiv.org/abs/2303.11366">Reflexion</a></h4><p class="idea">After a failure, write a verbal lesson into memory for the next try.</p><p class="fp"><b>Principle:</b> improve across attempts without changing weights.</p></div>
+    <div class="pc reveal"><div class="yr">2023</div><h4><a href="https://arxiv.org/abs/2303.17651">Self-Refine</a></h4><p class="idea">One model generates, critiques, and revises in a loop.</p><p class="fp"><b>Principle:</b> self-editing works only when feedback is evaluable.</p></div>
+    <div class="pc must reveal"><div class="yr">2023 ▍</div><h4><a href="https://arxiv.org/abs/2310.01798">LLMs Cannot Self-Correct Reasoning Yet</a></h4><p class="idea">Pure self-correction with no external signal often <em>degrades</em> accuracy.</p><p class="fp"><b>Principle:</b> self-critique needs new information to help. Read against Self-Refine.</p></div>
+    <div class="pc reveal"><div class="yr">2023</div><h4><a href="https://arxiv.org/abs/2305.10601">Tree of Thoughts</a></h4><p class="idea">Branch, evaluate, and backtrack over partial solutions.</p><p class="fp"><b>Principle:</b> reasoning is search; explore, don't decode once.</p></div>
+    <div class="pc reveal"><div class="yr">2024</div><h4><a href="https://arxiv.org/abs/2310.04406">LATS</a></h4><p class="idea">Unify acting, reflection, and planning under Monte-Carlo Tree Search.</p><p class="fp"><b>Principle:</b> the strongest loops are principled search with feedback at each node.</p></div>
+    <div class="pc reveal"><div class="yr">2023</div><h4><a href="https://arxiv.org/abs/2302.04761">Toolformer</a></h4><p class="idea">Learn when to call a tool from whether the call reduces loss.</p><p class="fp"><b>Principle:</b> tools extend the model where its weights are weak.</p></div>
+  </div>
+
+  <div class="grouplabel">Sampling, voting &amp; many agents</div>
+  <div class="canon">
+    <div class="pc must reveal"><div class="yr">2022 ▍</div><h4><a href="https://arxiv.org/abs/2203.11171">Self-Consistency</a></h4><p class="idea">Sample many reasoning chains, majority-vote the answer.</p><p class="fp"><b>Principle:</b> aggregate across paths; the root of the whole sampling line.</p></div>
+    <div class="pc reveal"><div class="yr">2024</div><h4><a href="https://arxiv.org/abs/2402.05120">More Agents Is All You Need</a></h4><p class="idea">Accuracy scales with number of voted samples — with diminishing returns that saturate.</p><p class="fp"><b>Principle:</b> ensemble-by-vote is a real but bounded scaling axis.</p></div>
+    <div class="pc reveal"><div class="yr">2024</div><h4><a href="https://arxiv.org/abs/2406.04692">Mixture-of-Agents</a></h4><p class="idea">Layered agents read each other's drafts; an aggregator synthesizes.</p><p class="fp"><b>Principle:</b> collaborate, don't just vote — and heterogeneous beats one model.</p></div>
+    <div class="pc must reveal"><div class="yr">2024 ▍</div><h4><a href="https://arxiv.org/abs/2407.21787">Large Language Monkeys</a></h4><p class="idea">Coverage scales log-linearly with samples — but only a verifier cashes it in.</p><p class="fp"><b>Principle:</b> sampling needs verification or it plateaus.</p></div>
+  </div>
+
+  <div class="grouplabel">Debate &amp; verification</div>
+  <div class="canon">
+    <div class="pc must reveal"><div class="yr">2023 ▍</div><h4><a href="https://arxiv.org/abs/2305.14325">Multiagent Debate</a></h4><p class="idea">Independent models debate over rounds and converge on better answers.</p><p class="fp"><b>Principle:</b> cross-critique beats a single pass.</p></div>
+    <div class="pc reveal"><div class="yr">2018</div><h4><a href="https://arxiv.org/abs/1805.00899">AI Safety via Debate</a></h4><p class="idea">Adversarial debate lets a weak judge supervise a stronger task (NP→PSPACE in theory).</p><p class="fp"><b>Principle:</b> debate amplifies weak oversight.</p></div>
+    <div class="pc must reveal"><div class="yr">2023 ▍</div><h4><a href="https://arxiv.org/abs/2306.05685">LLM-as-a-Judge (MT-Bench)</a></h4><p class="idea">LLM judges match humans &gt;80% — but carry position, verbosity, self-enhancement bias.</p><p class="fp"><b>Principle:</b> a judge is useful but not a neutral oracle.</p></div>
+    <div class="pc reveal"><div class="yr">2024</div><h4><a href="https://arxiv.org/abs/2404.13076">Evaluators Favor Their Own Generations</a></h4><p class="idea">Self-preference is tied causally to a model recognising its own text.</p><p class="fp"><b>Principle:</b> the judge should differ from the generator.</p></div>
+    <div class="pc must reveal"><div class="yr">2023 ▍</div><h4><a href="https://arxiv.org/abs/2305.20050">Let's Verify Step by Step</a></h4><p class="idea">Rewarding each reasoning step beats rewarding only the answer.</p><p class="fp"><b>Principle:</b> better verifiers are the bottleneck for sampling.</p></div>
+    <div class="pc reveal"><div class="yr">2024</div><h4><a href="https://arxiv.org/abs/2408.15240">Generative Verifiers</a></h4><p class="idea">A verifier that reasons in tokens beats a classifier head.</p><p class="fp"><b>Principle:</b> verification is itself a generation task.</p></div>
+  </div>
+
+  <div class="grouplabel">Test-time compute &amp; context</div>
+  <div class="canon">
+    <div class="pc must reveal"><div class="yr">2024 ▍</div><h4><a href="https://arxiv.org/abs/2408.03314">Scaling Test-Time Compute Optimally</a></h4><p class="idea">Allocating inference compute by difficulty can beat a 14× larger model.</p><p class="fp"><b>Principle:</b> thinking trades for size, up to a problem-dependent ceiling.</p></div>
+    <div class="pc reveal"><div class="yr">2024</div><h4><a href="https://openai.com/index/learning-to-reason-with-llms/">OpenAI o1</a></h4><p class="idea">Inference-time reasoning trained with RL; accuracy scales with thinking.</p><p class="fp"><b>Principle:</b> thinking-tokens are a first-class scaling axis.</p></div>
+    <div class="pc must reveal"><div class="yr">2024 ▍</div><h4><a href="https://www.nature.com/articles/s41586-024-07566-y">Model Collapse (Nature)</a></h4><p class="idea">Recursively training on model output erases the distribution's tails.</p><p class="fp"><b>Principle:</b> the real "junk eventually" is in the training loop. Keep real data.</p></div>
+    <div class="pc reveal"><div class="yr">2025</div><h4><a href="https://www.anthropic.com/engineering/multi-agent-research-system">Multi-Agent Research System</a> vs <a href="https://cognition.ai/blog/dont-build-multi-agents">Don't Build Multi-Agents</a></h4><p class="idea">Isolated subagent contexts (+90% on research) vs. one shared thread for interdependent writes.</p><p class="fp"><b>Principle:</b> isolate for read/parallel; share for interdependent. Task-shape decides.</p></div>
+    <div class="pc reveal"><div class="yr">2023/25</div><h4><a href="https://arxiv.org/abs/2307.03172">Lost in the Middle</a> · <a href="https://research.trychroma.com/context-rot">Context Rot</a></h4><p class="idea">Models under-attend to the middle; reliability decays with input length.</p><p class="fp"><b>Principle:</b> a bigger window is not free capacity — curate it.</p></div>
+  </div>
+</div></section>
+
+<!-- REFS -->
+<section id="refs"><div class="wrap">
+  <div class="sec-head"><span class="sec-num">09</span><h2 class="sec">References &amp; the theory backbone</h2></div>
+  <p class="sec-sub">// papers linked in the canon above; here are the math + bias sources</p>
+  <div class="refs">
+    <div class="ref"><cite>4</cite> Huang et&nbsp;al. <b>Large Language Models Cannot Self-Correct Reasoning Yet.</b> ICLR 2024. <a href="https://arxiv.org/abs/2310.01798">arxiv.org/abs/2310.01798</a></div>
+    <div class="ref"><cite>5</cite> Panickssery, Bowman et&nbsp;al. <b>LLM Evaluators Recognize and Favor Their Own Generations.</b> NeurIPS 2024. <a href="https://arxiv.org/abs/2404.13076">arxiv.org/abs/2404.13076</a></div>
+    <div class="ref"><cite>6</cite> Wu et&nbsp;al. <b>Self-Preference Bias in LLM-as-a-Judge.</b> 2024. <a href="https://arxiv.org/abs/2410.21819">arxiv.org/abs/2410.21819</a></div>
+    <div class="ref"><cite>7</cite> Shumailov et&nbsp;al. <b>AI models collapse when trained on recursively generated data.</b> Nature 631 (2024). <a href="https://www.nature.com/articles/s41586-024-07566-y">nature.com/articles/s41586-024-07566-y</a></div>
+    <div class="ref"><cite>8</cite> Condorcet (1785), <b>Jury Theorem</b>; assumptions + correlation breakdown: Stanford Encyclopedia of Philosophy, <a href="https://plato.stanford.edu/entries/jury-theorems/">Jury Theorems</a>; Kaniovski (2010) on correlated votes.</div>
+    <div class="ref"><cite>9</cite> Krogh &amp; Vedelsby. <b>Neural Network Ensembles</b> (ambiguity decomposition). NeurIPS 1995. Diversity = the gap between average-member and ensemble error.</div>
+    <div class="ref"><cite>10,11</cite> Lightman et&nbsp;al. <b>Let's Verify Step by Step</b> (<a href="https://arxiv.org/abs/2305.20050">2305.20050</a>); Zhang et&nbsp;al. <b>Generative Verifiers</b> (<a href="https://arxiv.org/abs/2408.15240">2408.15240</a>). Verification asymmetry.</div>
+    <div class="ref"><cite>12,16</cite> Anthropic <b>Multi-Agent Research System</b> (<a href="https://www.anthropic.com/engineering/multi-agent-research-system">link</a>) · Cognition <b>Don't Build Multi-Agents</b> (<a href="https://cognition.ai/blog/dont-build-multi-agents">link</a>).</div>
+    <div class="ref"><cite>13</cite> Equicorrelation variance identity <b>σ²[(1−ρ)/N + ρ]</b> → floor <b>ρσ²</b>; effective votes <b>N/(1+(N−1)ρ) → 1/ρ</b>. Breiman, <b>Random Forests</b> (2001); ESL ch.&nbsp;15. <a href="https://www.stat.berkeley.edu/~breiman/randomforest2001.pdf">breiman 2001</a></div>
+    <div class="ref"><cite>14</cite> Bias–variance(–covariance) decomposition: averaging cuts variance, not shared bias. Geman et&nbsp;al. (1992); Ueda &amp; Nakano (1996); Brown et&nbsp;al. (2005).</div>
+    <div class="ref"><cite>15</cite> Brown et&nbsp;al. <b>Large Language Monkeys</b> (coverage vs accuracy; verifier dependence). 2024. <a href="https://arxiv.org/abs/2407.21787">arxiv.org/abs/2407.21787</a></div>
+    <div class="ref"><cite>17</cite> Snell et&nbsp;al. <b>Scaling LLM Test-Time Compute Optimally.</b> 2024. <a href="https://arxiv.org/abs/2408.03314">arxiv.org/abs/2408.03314</a></div>
+    <div class="ref"><cite>18,19</cite> Liu et&nbsp;al. <b>Lost in the Middle</b> (<a href="https://arxiv.org/abs/2307.03172">2307.03172</a>); Chroma <b>Context Rot</b> (<a href="https://research.trychroma.com/context-rot">link</a>).</div>
+  </div>
+  <p style="margin-top:18px; color:var(--ink-faint); font-size:14px">Caveat: the equicorrelation/effective-votes framing and a couple of bias magnitudes were drawn partly from secondary surveys reciting standard results; the identities are textbook-solid and core results are from the primary sources above, but verify exact figures before quoting externally. ~45 papers surveyed in total.</p>
+</div></section>
+
+</main>
+
+<footer><div class="wrap">
+  <span>📐 A first-principles explainer · <b>built for Herman</b> · shared via secret link.</span>
+  <span>Synthesis of ~45 papers · the maths kept to high-school level.</span>
+</div></footer>
+
+<button id="toTop" aria-label="Back to top">↑</button>
+<script>
+(function(){
+  var prog=document.getElementById('progress'); var toTop=document.getElementById('toTop');
+  function onScroll(){ var h=document.documentElement; var sc=h.scrollTop||document.body.scrollTop;
+    var max=(h.scrollHeight-h.clientHeight)||1; prog.style.width=Math.min(100,sc/max*100)+'%'; toTop.classList.toggle('show',sc>700); }
+  document.addEventListener('scroll',onScroll,{passive:true}); onScroll();
+  toTop.addEventListener('click',function(){ window.scrollTo({top:0,behavior:'smooth'}); });
+  var rail=document.querySelectorAll('.rail a');
+  var secs=Array.from(rail).map(function(a){ return {a:a, el:document.getElementById(a.getAttribute('data-sec'))}; }).filter(function(s){return s.el;});
+  function active(){ var pos=(window.scrollY||0)+window.innerHeight*0.32; var cur=secs[0];
+    secs.forEach(function(s){ if(s.el.offsetTop<=pos) cur=s; });
+    rail.forEach(function(a){a.classList.remove('active');}); if(cur) cur.a.classList.add('active'); }
+  document.addEventListener('scroll',active,{passive:true}); active();
+  if('IntersectionObserver' in window && !window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+    var io=new IntersectionObserver(function(es){ es.forEach(function(e){ if(e.isIntersecting){ e.target.classList.add('in'); io.unobserve(e.target);} }); },{threshold:0.1});
+    document.querySelectorAll('.reveal').forEach(function(el){ io.observe(el); });
+  } else { document.querySelectorAll('.reveal').forEach(function(el){ el.classList.add('in'); }); }
+})();
+</script>
+</body>
+</html>
